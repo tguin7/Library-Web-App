@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block content %}
+<h1>Library catalog</h1><form method="get" class="filters">
+{% for key,label in [('title','Title keyword'),('creator','Creator name'),('isbn','Exact ISBN')] %}<label>{{ label }}<input name="{{ key }}" value="{{ f[key] }}"></label>{% endfor %}
+<label>Genre<select name="genre"><option value="">Any</option>{% for x in genres %}<option {% if f.genre==x.Genre %}selected{% endif %}>{{ x.Genre }}</option>{% endfor %}</select></label>
+<label>Language<select name="language"><option value="">Any</option>{% for x in languages %}<option {% if f.language==x.Language %}selected{% endif %}>{{ x.Language }}</option>{% endfor %}</select></label>
+<label>Material type<select name="type"><option value="">Any</option>{% for t in ['BOOK','MUSIC_CD','DVD','EBOOK','STREAMING_TITLE'] %}<option {% if f.type==t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label>Year from<input type="number" name="year_min" min="1450" max="2100" value="{{ f.year_min }}"></label><label>Year to<input type="number" name="year_max" min="1450" max="2100" value="{{ f.year_max }}"></label>
+<label>Sort<select name="sort"><option value="title">Title</option><option value="year" {% if f.sort=='year' %}selected{% endif %}>Year</option></select></label><label class="check"><input type="checkbox" name="available" value="1" {% if f.available %}checked{% endif %}> Available now</label><button>Search</button><a href="{{ url_for('catalog') }}">Reset</a></form>
+<p>{{ total }} results · Page {{ page }} of {{ pages }}</p><div class="scroll"><table><thead><tr><th>Title</th><th>Year</th><th>Genre</th><th>Language</th><th>Type</th></tr></thead><tbody>{% for r in rows %}<tr><td><a href="{{ url_for('material',cid=r.Catalog_ID) }}">{{ r.Title }}</a></td><td>{{ r.Release_Year }}</td><td>{{ r.Genre }}</td><td>{{ r.Language }}</td><td>{{ r.Material_Type }}</td></tr>{% else %}<tr><td colspan="5">No results.</td></tr>{% endfor %}</tbody></table></div>
+{% if page>1 %}<a href="{{ url_for('catalog',page=page-1,**f) }}">Previous</a>{% endif %} {% if page<pages %}<a href="{{ url_for('catalog',page=page+1,**f) }}">Next</a>{% endif %}{% endblock %}
