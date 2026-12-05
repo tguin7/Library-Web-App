@@ -5,21 +5,34 @@ import bcrypt
 import pymysql
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 import db
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from config import SECRET_KEY
 
 app = Flask(__name__)
+
+#check that secret key is configured 
 if not SECRET_KEY or SECRET_KEY == 'replace-with-a-random-secret':
     raise RuntimeError('Set a random SECRET_KEY in .env first.')
+
+#configure session and cookie
 app.config.update(SECRET_KEY=SECRET_KEY, SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE='Lax')
+
+#close connection when app ends
 app.teardown_appcontext(db.close_db)
 
+#rate limit using client IP
+limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
+
+#Generate token for session templates use
 @app.context_processor
 def csrf_context():
     if 'csrf' not in session:
         session['csrf'] = secrets.token_urlsafe(32)
     return {'csrf_token': session['csrf']}
 
+#verify token and reject req with invali tokens
 @app.before_request
 def check_csrf():
     if request.method == 'POST':
@@ -27,10 +40,12 @@ def check_csrf():
         if not token or not hmac.compare_digest(token, request.form.get('csrf', '')):
             abort(400, 'Invalid form token. Reload the page.')
 
+#display home
 @app.route('/')
 def index():
     return render_template('index.html')
 
+#new patron registration and validate info
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     memberships, zips = db.registration_options()
@@ -64,7 +79,9 @@ def register():
         flash(error)
     return render_template('register.html', memberships=memberships, zips=zips)
 
+#login for staff and patrons,, limit unsuccesful login attempts
 @app.route('/login', methods=['GET','POST'])
+@limiter.limit("5 per minute", methods=["POST"], deduct_when=lambda response: response.status_code == 200)
 def login():
     if request.method == 'POST':
         role = request.form.get('role','')
@@ -78,6 +95,7 @@ def login():
         flash('Invalid email, password or role.')
     return render_template('login.html')
 
+#log out
 @app.post('/logout')
 def logout():
     session.clear()
@@ -86,7 +104,7 @@ def logout():
 from functools import wraps
 from datetime import date, datetime
 
-
+#restrict access to routes based on role
 def role_required(role):
     def decorate(fn):
         @wraps(fn)
@@ -97,7 +115,7 @@ def role_required(role):
         return wrapped
     return decorate
 
-
+#validate ID
 def positive(value):
     try:
         n=int(value)
@@ -105,16 +123,16 @@ def positive(value):
     except (ValueError,TypeError): pass
     raise db.RuleError('Enter a positive integer ID.')
 
-
+#Get requested page 
 def page_number():
     return max(1,min(100000,request.args.get('page',1,type=int)))
 
-
+#convert timepstamp to datetime object
 def stamp_value(key):
     try: return datetime.fromisoformat(request.form.get(key,''))
     except ValueError: raise db.RuleError('Invalid timestamp.')
 
-
+#execute db operation and show result
 def perform(fn):
     try:
         flash(fn())
@@ -124,7 +142,7 @@ def perform(fn):
         app.logger.exception('Database operation failed')
         flash('Database busy; retry the operation.' if exc.args[0] in (1205,1213) else 'Database rejected the operation. Verify the IDs and retry.')
 
-
+#allow users to search and filter materials
 @app.get('/catalog')
 def catalog():
     f={k:request.args.get(k,'').strip() for k in ('title','creator','genre','language','year_min','year_max','type','isbn','sort','available')}
@@ -139,7 +157,7 @@ def catalog():
     genres,languages=db.catalog_options()
     return render_template('catalog.html',rows=rows,total=total,page=page,pages=max(1,(total+19)//20),f=f,genres=genres,languages=languages)
 
-
+#Display info about selected material
 @app.get('/material/<int:cid>')
 def material(cid):
     result=db.material_detail(cid)
@@ -147,7 +165,7 @@ def material(cid):
     item,creators,copies,digital=result
     return render_template('material.html',item=item,creators=creators,copies=copies,digital=digital)
 
-
+#display dashboard
 @app.get('/dashboard')
 def dashboard():
     if not session.get('account_id'): return redirect(url_for('login'))
@@ -156,7 +174,7 @@ def dashboard():
     loans,holds,accesses=db.patron_dashboard(session['account_id'])
     return render_template('dashboard.html',loans=loans,holds=holds,accesses=accesses,fines=sum(l['Fine'] for l in loans))
 
-
+#staff process physical checkouts and returns
 @app.route('/staff',methods=['GET','POST'])
 @role_required('staff')
 def staff_desk():
@@ -173,7 +191,7 @@ def staff_desk():
         return redirect(url_for('staff_desk'))
     return render_template('staff.html')
 
-
+#Allow a patron to place a hold
 @app.post('/material/<int:cid>/hold')
 @role_required('patron')
 def hold(cid):
@@ -182,7 +200,7 @@ def hold(cid):
     perform(action)
     return redirect(url_for('material',cid=cid))
 
-
+#allow user to borrow material
 @app.post('/material/<int:cid>/borrow')
 @role_required('patron')
 def borrow(cid):
@@ -191,7 +209,7 @@ def borrow(cid):
     perform(action)
     return redirect(url_for('material',cid=cid))
 
-
+#allow user to cancel hold
 @app.post('/material/<int:cid>/cancel')
 @role_required('patron')
 def cancel(cid):
@@ -200,7 +218,7 @@ def cancel(cid):
     perform(action)
     return redirect(url_for('dashboard'))
 
-
+#End existing digital access
 @app.post('/material/<int:cid>/end')
 @role_required('patron')
 def end(cid):
@@ -209,7 +227,7 @@ def end(cid):
     perform(action)
     return redirect(url_for('dashboard'))
 
-
+#staff members generate and biew library reports
 @app.get('/reports')
 @role_required('staff')
 def reports():
@@ -226,6 +244,10 @@ def reports():
     else: abort(400)
     return render_template('reports.html',report=report,rows=rows,page=page,month=month,genre=genre,genres=genres)
 
+#rate limit 
+@app.errorhandler(429)
+def rate_limit(error):
+    return ("Too many login attempts. Try again after one minute", 429)
 
 if __name__=='__main__':
     app.run()

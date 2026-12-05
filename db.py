@@ -1,9 +1,8 @@
-"""All application SQL lives here."""
 import pymysql
 from flask import g
 from config import DB_CONFIG
 
-
+#open or reuse db connection
 def get_db():
     if 'db' not in g:
         g.db = pymysql.connect(**DB_CONFIG, cursorclass=pymysql.cursors.DictCursor)
@@ -15,7 +14,7 @@ def close_db(error=None):
     if conn is not None:
         conn.close()
 
-
+#Get membership type and zip codes
 def registration_options():
     with get_db().cursor() as cur:
         cur.execute('SELECT Membership_Type FROM MEMBERSHIP_RULES ORDER BY Membership_Type')
@@ -23,7 +22,7 @@ def registration_options():
         cur.execute('SELECT Zip, City, State FROM ZIP_CODE ORDER BY Zip')
         return memberships, cur.fetchall()
 
-
+#register a person
 def register_patron(first, last, email, password_hash, street, zip_code, membership, phones):
     conn = get_db()
     try:
@@ -41,7 +40,7 @@ def register_patron(first, last, email, password_hash, street, zip_code, members
         conn.rollback()
         raise
 
-
+#find a patron or staff for login
 def find_account(role, email):
     with get_db().cursor() as cur:
         if role == 'patron':
@@ -74,12 +73,12 @@ def fetch(sql, params=()):
         cur.execute(sql, params)
         return cur.fetchall()
 
-
+#genres and languages for catalog filters
 def catalog_options():
     return (fetch('SELECT DISTINCT Genre FROM MATERIAL ORDER BY Genre'),
             fetch('SELECT DISTINCT Language FROM MATERIAL ORDER BY Language'))
 
-
+#Apply search filters, sorting and pagination
 def search_catalog(f, page):
     # Only fixed, developer-written fragments are appended; all values are bound.
     clauses, args = [], []
@@ -98,7 +97,7 @@ def search_catalog(f, page):
     rows = fetch('SELECT m.Catalog_ID,m.Title,m.Release_Year,m.Genre,m.Language,m.Material_Type FROM MATERIAL m'+where+' ORDER BY '+order+' LIMIT %s OFFSET %s',args+[20,(page-1)*20])
     return rows,total
 
-
+#Get material details
 def material_detail(cid):
     rows = fetch('''SELECT m.*, p.Name AS Publisher, b.ISBN,b.Page_Count,b.Format,
         cd.Track_Count,cd.Total_Duration,d.Runtime,d.MPAA_Rating,d.Region_Code,
@@ -119,6 +118,7 @@ def material_detail(cid):
 
 from contextlib import contextmanager
 
+#start transaction
 @contextmanager
 def transaction():
     conn=get_db()
@@ -131,7 +131,7 @@ def transaction():
         conn.rollback()
         raise
 
-
+#lock records and check limits and availability also checks out physical copies
 def checkout(staff, card, cid, copy):
     with transaction() as cur:
         # Patron first, then copy; read the count only after locking the patron.
@@ -149,6 +149,7 @@ def checkout(staff, card, cid, copy):
         return loan
 
 
+#lock recrods and return
 def return_loan(loan):
     # Nonlocking lookup outside transaction to discover the lock keys.
     rows=fetch('SELECT Library_Card_Number,Catalog_ID,Copy_Number FROM LOAN WHERE Loan_ID=%s',(loan,))
@@ -168,7 +169,7 @@ def return_loan(loan):
         cur.execute('SELECT Fine FROM LOAN WHERE Loan_ID=%s',(loan,))
         return cur.fetchone()['Fine']
 
-
+#lock patron and make a hold
 def place_hold(card,cid):
     with transaction() as cur:
         cur.execute('SELECT Library_Card_Number FROM PATRON_MAIN WHERE Library_Card_Number=%s FOR UPDATE',(card,))
@@ -177,13 +178,13 @@ def place_hold(card,cid):
         if cur.fetchone(): raise RuleError('You already have a pending hold.')
         cur.execute("INSERT INTO RESERVATION (Library_Card_Number,Catalog_ID,Reservation_Date,Status) VALUES (%s,%s,NOW(),'Pending')",(card,cid))
 
-
+#cancel hold
 def cancel_hold(card,cid,stamp):
     with transaction() as cur:
         cur.execute("UPDATE RESERVATION SET Status='Cancelled' WHERE Library_Card_Number=%s AND Catalog_ID=%s AND Reservation_Date=%s AND Status='Pending'",(card,cid,stamp))
         if not cur.rowcount: raise RuleError('Pending hold not found.')
 
-
+#check digital capacity an access
 def borrow_digital(card,cid):
     with transaction() as cur:
         cur.execute('SELECT Material_Type FROM MATERIAL WHERE Catalog_ID=%s FOR UPDATE',(cid,))
@@ -198,7 +199,7 @@ def borrow_digital(card,cid):
         if cur.fetchone(): raise RuleError('You already have an active access.')
         cur.execute('''INSERT INTO DIGITAL_ACCESS (Library_Card_Number,Catalog_ID,Access_Begin,Access_End,Access_Type,Material_Type) VALUES (%s,%s,NOW(),NULL,%s,%s)''',(card,cid,'Download' if kind=='EBOOK' else 'Stream',kind))
 
-
+#end digital access
 def end_access(card,cid,stamp):
     with transaction() as cur:
         cur.execute('SELECT Catalog_ID FROM MATERIAL WHERE Catalog_ID=%s FOR UPDATE',(cid,))
@@ -206,7 +207,7 @@ def end_access(card,cid,stamp):
         cur.execute('UPDATE DIGITAL_ACCESS SET Access_End=NOW() WHERE Library_Card_Number=%s AND Catalog_ID=%s AND Access_Begin=%s AND Access_End IS NULL',(card,cid,stamp))
         if not cur.rowcount: raise RuleError('Active access not found.')
 
-
+#get loans, fines and active accesses
 def patron_dashboard(card, page=1):
     loans=fetch('''SELECT l.Loan_ID,l.Catalog_ID,l.Copy_Number,m.Title,l.Checkout_Date,l.Due_Date,l.Return_Date,
         CASE WHEN l.Return_Date IS NULL THEN GREATEST(DATEDIFF(CURRENT_DATE,l.Due_Date),0)*r.Fine_Rate ELSE l.Fine END AS Fine
@@ -222,10 +223,10 @@ def overdue_report(page):
         DATEDIFF(CURRENT_DATE,l.Due_Date)*r.Fine_Rate AS Fine
         FROM LOAN l JOIN MATERIAL m ON m.Catalog_ID=l.Catalog_ID JOIN PATRON_MAIN p ON p.Library_Card_Number=l.Library_Card_Number JOIN ZIP_CODE z ON z.Zip=p.Zip JOIN MEMBERSHIP_RULES r ON r.Membership_Type=p.Membership_Type WHERE l.Return_Date IS NULL AND l.Due_Date<CURRENT_DATE ORDER BY l.Due_Date,l.Loan_ID LIMIT 50 OFFSET %s''',((page-1)*50,))
 
-
+#top 10 titles
 def top_titles(start,end):
     return fetch('''SELECT m.Catalog_ID,m.Title,COUNT(*) AS Loans FROM LOAN l JOIN MATERIAL m ON m.Catalog_ID=l.Catalog_ID WHERE l.Checkout_Date >= %s AND l.Checkout_Date < %s GROUP BY m.Catalog_ID,m.Title ORDER BY Loans DESC,m.Catalog_ID LIMIT 10''',(start,end))
 
-
+#count loans based on genre
 def genre_report(genre):
     return fetch('''SELECT r.Membership_Type,COALESCE(x.Loans,0) AS Loans FROM MEMBERSHIP_RULES r LEFT JOIN (SELECT p.Membership_Type,COUNT(*) AS Loans FROM LOAN l JOIN PATRON_MAIN p ON p.Library_Card_Number=l.Library_Card_Number JOIN MATERIAL m ON m.Catalog_ID=l.Catalog_ID WHERE m.Genre=%s GROUP BY p.Membership_Type) x ON x.Membership_Type=r.Membership_Type ORDER BY r.Membership_Type''',(genre,))
