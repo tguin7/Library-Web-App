@@ -50,14 +50,18 @@ Install MySQL 8.0.18 or newer (MySQL 8 series) and Python 3.10 or newer. Open a 
 
 ### 2. Create a Virtual Environment
 `python -m venv .venv`
-
-Activate with `source .venv/bin/activate` (Linux/WSL) or `.venv\Scripts\Activate.ps1` (Windows PowerShell).
+Activate the virtual environment in Windows PowerShell:
+`.venv\Scripts\Activate.ps1`
 
 ### 3. Install Dependencies
 `python -m pip install -r requirements.txt`
 
 ### 4. Configure Environment Variables
-Copy `.env.example` to `.env` (`cp` on Linux, `Copy-Item` on PowerShell). Set DB credentials and generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Set `SECRET_KEY` to that value. Do not commit `.env`.
+Copy `.env.example` to `.env` using:
+`Copy-Item .env.example .env`
+Set DB credentials and generate a secret with:
+`python -c "import secrets; print(secrets.token_hex(32))"`
+Set `SECRET_KEY` to that value. Do not commit `.env`.
 
 ### 5. Create and Populate the Database
 If you already loaded the database, skip this step. On a fresh disposable database, execute `schema.sql` using MySQL Workbench or `mysql -u root -p < schema.sql` in a shell supporting input redirection.
