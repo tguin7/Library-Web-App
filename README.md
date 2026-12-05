@@ -1,31 +1,100 @@
-# Pinecrest Public Library — Part B (B1–B6)
+# Pinecrest Public Library 
 
-Flask, Jinja2, PyMySQL, HTML/CSS. Every application SQL statement is in `db.py`. The supplied `schema.sql` and `load_data.py` are unchanged. No ORM, migrations, or new indexes.
+A library management application for patrons and staff, emphasizing SQL query optimization and safe concurrent access. All application SQL is centralized in db.py using parameterized raw SQL.
 
-## Setup
-1. Install MySQL 8.0.18+ and Python 3.10+. Open a terminal in this folder.
-2. Create a virtual environment: `python -m venv .venv`. Activate with `source .venv/bin/activate` (Linux/WSL) or `.venv\Scripts\Activate.ps1` (Windows PowerShell).
-3. `python -m pip install -r requirements.txt`.
-4. Copy `.env.example` to `.env` (`cp` on Linux, `Copy-Item` on PowerShell). Set DB credentials and generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Set SECRET_KEY to that value. Do not commit `.env`.
-5. If you already loaded the database, skip this step. On a fresh disposable database, execute `schema.sql` using MySQL Workbench or `mysql -u root -p < schema.sql` in a shell supporting input redirection. WARNING: schema.sql drops the existing pinecrest_library database. Set the load script's DB_CONFIG password locally as necessary, then run `python load_data.py` once. Do not rerun on populated data. The included script is unchanged and has a placeholder password.
-6. Run `python app.py`, visit http://127.0.0.1:5000. If using WSL with MySQL on Windows, configure DB_HOST to the reachable Windows MySQL host if localhost fails.
-7. Staff login: staff1@pinecrest.org / password123 (choose staff). Patron: patron1@example.com / password123 (choose patron). Synthetic accounts are only for local demonstration.
+## Technology Stack
+- Backend: Python 3.10+, Flask
+- Frontend: Jinja2, HTML, CSS
+- Database: MySQL 8.0.18+ (InnoDB), PyMySQL
+- Security: bcrypt, CSRF tokens, role-based access, Flask-Limiter
 
 ## Features
-- B1 `/register`, `/login`: patron registration, multiple phones, database unique email, bcrypt, role sessions.
-- B2 `/catalog`: eight filter types, all combinable, title/year ordering, 20 results per page.
-- B3 `/material/<id>`: metadata, creators, copies/shelves or digital capacity.
-- B4 `/staff`: checkout by card/catalog/copy IDs, return by loan ID.
-- B5 material detail: place hold, borrow/start stream; patron dashboard: cancel/end access.
-- B6 `/dashboard`, `/reports`: loans, fines, history; overdue contacts, monthly top 10, genre totals by membership.
+### Patron
+    - Register and log in
+    - Search and filter the catalog
+    - View material details and availability
+    - Place and cancel reservations
+    - View loans, fines and borrowing history
+    - Borrow e-books and start/end stream
+### Staff
+    - Log in with staff credentials
+    - Check out and return physical copies
+    - Enforce membership loan limits and calculate fines
+    - View overdue loans and patron contact information
+    - View loans by genre and membership type
+    - View top 10 borrowed titles by month
 
-See SQL_GUIDE.md for all query explanations and TESTING.md for manual MySQL verification. No live MySQL integration tests were run in the generation environment. Python compilation and Jinja syntax parsing passed.
+## Project Structure
+schema.sql : Creates normalized database and integrity constraints
+load_data.sql : Generates repeatable synthetic data using a fixed random seed
+app.py : Application SQL, transactions, and locking
+db.py : Flask routes, authentication, request handling and validation
+config.py : Database and application configuration
+requirements.txt : Python dependencies
+.env : Local credentials and secret key
+indexes.sql : Creates the indexes designed for Part C
+broken_test.py : Demonstrates race conditions with intentional unsafe implementation
+safe_test.py : Tests corrected checkout and digital borrowing operations
+templates : Jinja2 HTML templates
+
+
+## Setup
+### 1. Requirements
+Install MySQL 8.0.18+ or newer and Python 3.10+ or newer. Open a terminal project directory.
+### 2. Create a virtual environment: 
+`python -m venv .venv`. Activate with `source .venv/bin/activate` (Linux/WSL) or `.venv\Scripts\Activate.ps1` (Windows PowerShell).
+### 3. Install Dependencies
+`python -m pip install -r requirements.txt`.
+### 4. Configure Environment Variables
+ Copy `.env.example` to `.env` (`cp` on Linux, `Copy-Item` on PowerShell). Set DB credentials and generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Set SECRET_KEY to that value. Do not commit `.env`.
+### 5. Create and Populate the Database
+ If you already loaded the database, skip this step. On a fresh disposable database, execute `schema.sql` using MySQL Workbench or `mysql -u root -p < schema.sql` in a shell supporting input redirection. WARNING: schema.sql drops the existing pinecrest_library database. Set the load script's DB_CONFIG password locally as necessary, then run `python load_data.py` once. Do not rerun on populated data. The included script is unchanged and has a placeholder password.
+
+### 6. Create Indexes(Part C)
+ Execute `indexes.sql` using MySQL Workbench or MySQL command Line.
+`mysql -u root -p < indexes.sql`
+These indexes are designed to improve catalog searches, patron dashboards, staff reports and active digital access queries.
+
+### 7. Add Concurrency Constraint(Part D3)
+Execute the following SQL statement in MySQL Workbench:
+```sql
+USE pinecrest_library;
+
+ALTER TABLE LOAN
+ADD COLUMN Open_Copy VARCHAR(40)
+GENERATED ALWAYS AS (
+    IF(Return_Date IS NULL), CONCAT(Catalog_ID, '#', Copy_Number), NULL
+) STORED,
+ADD UNIQUE INDEX uq_one_open_loan(Open_Copy);
+```
+
+### 8. Run the Application
+`python app.py `
+
+Open this address in web browser:
+http://127.0.0.1:5000
+
+### 9. Staff login: staff1@pinecrest.org / password123 (choose staff). Patron: patron1@example.com / password123 (choose patron). Synthetic accounts are only for local demonstration.
+
+## Concurrency Testing(Part D4)
+Both concurrency test scripts use MySQL account with permission to create temporary test databases. The safe test also requires permission to drop its temporary database.
+
+### Broken Implementation(D4a)
+Run:
+`python broken_test.py`
+Enter local MySQL password when prompted
+
+### Safe Implementation(D4b)
+Run:
+`python safe_test.py`
+The temporary database is automatically removed after testing
 
 ## Assumptions / schema notes
-- No schema modifications needed for B1–B6. ZIP choices are restricted to the existing lookup table. Email uniqueness is per role.
-- Dates use MySQL's current date/time. The loader uses a fixed date, so overdue counts will change as time passes. An open loan/access has NULL return/end. Expired streaming titles have zero free capacity.
-- Digital access is a database simulation, not actual media delivery. Patrons can explicitly end an access. No automatic expiration of e-book loans is specified or implemented.
-- Fines use current membership rules, and no payments are tracked; all assessed/accrued fines are treated as owed. Reports count physical LOAN rows, not digital access events. The overdue report paginates 50 per page.
-- Duplicate pending holds and duplicate active digital access for the same patron/title are refused. The schema timestamps have second resolution, so immediate reborrow/rehold within the same second can trigger a duplicate-key error; retry after the clock advances.
-- Registration, checkout, return and digital writes are transactions. Locking is included as groundwork for Part D; membership rows are also locked by the join, which can reduce concurrency. Part D still needs dedicated concurrency tests, lock analysis and the D3 generated-column unique constraint. No D3 changes are applied here. Part C indexes are intentionally not installed, to preserve baseline measurements.
-- Local coursework app: use a dedicated least-privilege MySQL account for real deployments, HTTPS, secure cookies and rate limiting before public exposure.
+- Passwords are stored as salted bcrypt hashes; duplicate patron emails are prevented by a database constraint.
+- Application SQL uses bound parameters, and protected routes enforce user roles.
+- POST requests require CSRF tokens; failed login attempts are rate-limited to five per minute per client IP.
+- Digital access simulates lending and streaming availability; it does not deliver actual media. E-book accesses are not automatically expired.
+- Email uniqueness is enforced separately for patron and staff accounts. Registration ZIP codes are selected from the existing lookup table.
+- Fines use current membership rules; payments are not tracked. Staff borrowing reports count physical loans.
+- The loader uses a fixed reference date, while the application uses the current date/time. Overdue totals may therefore change over time.
+- The application is intended for local coursework, not public production deployment.
