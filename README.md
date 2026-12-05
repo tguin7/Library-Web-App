@@ -25,17 +25,19 @@ A library management application for patrons and staff, emphasizing SQL query op
     - View top 10 borrowed titles by month
 
 ## Project Structure
-schema.sql : Creates normalized database and integrity constraints
-load_data.sql : Generates repeatable synthetic data using a fixed random seed
-app.py : Application SQL, transactions, and locking
-db.py : Flask routes, authentication, request handling and validation
-config.py : Database and application configuration
-requirements.txt : Python dependencies
-.env : Local credentials and secret key
-indexes.sql : Creates the indexes designed for Part C
-broken_test.py : Demonstrates race conditions with intentional unsafe implementation
-safe_test.py : Tests corrected checkout and digital borrowing operations
-templates : Jinja2 HTML templates
+| File | Description |
+| --- | --- |
+| schema.sql | Creates normalized database and integrity constraints |
+| load_data.sql | Generates repeatable synthetic data using a fixed random seed |
+| app.py | Application SQL, transactions, and locking |
+|db.py | Flask routes, authentication, request handling and validation |
+| config.py | Database and application configuration |
+| requirements.txt | Python dependencies |
+| .env | Local credentials and secret key |
+| indexes.sql | Creates the indexes designed for Part C |
+| broken_test.py | Demonstrates race conditions with intentional unsafe implementation |
+| safe_test.py | Tests corrected checkout and digital borrowing operations |
+| templates | Jinja2 HTML templates |
 
 
 ## Setup
@@ -74,7 +76,11 @@ ADD UNIQUE INDEX uq_one_open_loan(Open_Copy);
 Open this address in web browser:
 http://127.0.0.1:5000
 
-### 9. Staff login: staff1@pinecrest.org / password123 (choose staff). Patron: patron1@example.com / password123 (choose patron). Synthetic accounts are only for local demonstration.
+### 9. Test Accounts
+| ROLE | Email | Password | 
+| --- | --- | --- |
+|Staff | staff1@pinecrest.org | password123 | Patron: patron1@example.com | password123 |
+Synthetic accounts are only for local demonstration.
 
 ## Concurrency Testing(Part D4)
 Both concurrency test scripts use MySQL account with permission to create temporary test databases. The safe test also requires permission to drop its temporary database.
